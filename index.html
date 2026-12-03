@@ -370,6 +370,17 @@
       });
 
 
+        // --- DIC z-stack: max vs focus stacking ---
+        const dicImg = await omezarr.NgffImage.load("https://livingobjects.ebi.ac.uk/bioimaging-integrator-data/S-BIAD4319/08f204b0-e150-48bc-a00d-f3c4df588484/e6c6dc32-cffd-45da-9647-8b07fb21b3f6.ome.zarr");
+        let dicHtml = "<h3>DIC: max / focus</h3><div style='display: flex; flex-wrap: wrap; gap: 20px;'>";
+        for (const mode of ["max", "focus"]) {
+        dicHtml += `<div style="text-align: center;">
+            <img src="${await dicImg.render({projection: mode, autoBoost: true, maxVoxels: 8_000_000})}" title="${mode}" /><br/>
+            <span>${mode}</span>
+        </div>`;
+        }
+        document.getElementById("projections").innerHTML += dicHtml + "</div>";
+
         // --- Stag Beetle: max/mean/sum and orthogonal projections ---
         const stagUrl = "https://ome-zarr-scivis.s3.us-east-1.amazonaws.com/v0.5/96x2/stag_beetle.ome.zarr";
         const stagImg = await omezarr.NgffImage.load(stagUrl);

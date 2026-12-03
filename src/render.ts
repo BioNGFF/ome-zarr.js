@@ -15,7 +15,63 @@ import {
 
 export type Blending = "additive" | "translucent";
 
-export type Projection = "max" | "mean" | "sum";
+export type Projection = "max" | "mean" | "sum" | "focus";
+
+/**
+ * Focus stacking: for each (y, x), keep the value from the plane where the
+ * 5x5-box-blurred |Laplacian| is highest. Expects a 3D chunk with `axis` the
+ * stacked axis and the other two being (y, x) in order.
+ *
+ * Implementation note: hard per-pixel pick, no pyramid blending; upgrade if seams show.
+ */
+function focusStack(src: any, shape: number[], axis: number) {
+  const [h, w] = shape.filter((_, d) => d !== axis);
+  const n = shape[axis];
+  const plane = h * w;
+  const zStride = axis === 0 ? plane : axis === 1 ? w : 1;
+  const yStride = axis === 0 ? w : axis === 1 ? n * w : n * w;
+  const xStride = axis === 2 ? n : 1;
+  const at = (z: number, y: number, x: number) =>
+    Number(src[z * zStride + y * yStride + x * xStride]);
+  const out = new (src.constructor as any)(plane);
+  const best = new Float32Array(plane).fill(-1);
+  const sharp = new Float32Array(plane);
+  const R = 2;
+  for (let z = 0; z < n; z++) {
+    // |Laplacian| with clamped borders
+    for (let y = 0; y < h; y++) {
+      const yu = y > 0 ? y - 1 : y, yd = y < h - 1 ? y + 1 : y;
+      for (let x = 0; x < w; x++) {
+        const xl = x > 0 ? x - 1 : x, xr = x < w - 1 ? x + 1 : x;
+        sharp[y * w + x] = Math.abs(
+          4 * at(z, y, x) - at(z, yu, x) - at(z, yd, x) - at(z, y, xl) - at(z, y, xr)
+        );
+      }
+    }
+    // box blur via summed-area table, then keep the sharpest plane
+    const sat = new Float64Array((h + 1) * (w + 1));
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        sat[(y + 1) * (w + 1) + x + 1] = sharp[y * w + x] +
+          sat[y * (w + 1) + x + 1] + sat[(y + 1) * (w + 1) + x] - sat[y * (w + 1) + x];
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1);
+        const s = sat[y1 * (w + 1) + x1] - sat[y0 * (w + 1) + x1] -
+          sat[y1 * (w + 1) + x0] + sat[y0 * (w + 1) + x0];
+        const i = y * w + x;
+        if (s > best[i]) {
+          best[i] = s;
+          out[i] = src[z * zStride + y * yStride + x * xStride];
+        }
+      }
+    }
+  }
+  return { data: out, shape: [h, w], stride: [w, 1] } as any;
+}
 
 /**
  * Collapse one axis of a chunk, returning a new chunk with that axis removed.
@@ -37,6 +93,13 @@ export function projectChunk(
     throw new Error(
       `projectChunk: axis ${axis} out of range for shape [${shape}]`
     );
+  }
+
+  if (how === "focus") {
+    if (shape.length !== 3) {
+      throw new Error(`projectChunk: "focus" needs a 3D chunk, got [${shape}]`);
+    }
+    return focusStack(src, shape, axis);
   }
 
   const n = shape[axis];
@@ -305,6 +368,9 @@ export async function renderArray(
     }
     effectiveSlices = { ...sliceIndices };
     // The projected axis must be a full range...
+    if (projection === "focus" && projectionAxis !== "z") {
+      throw new Error(`"focus" projection only supports projectionAxis "z"`);
+    }
     const pDim = axesNames.indexOf(projectionAxis);
     effectiveSlices[projectionAxis] = [0, shape[pDim]];
     // ...and so must the two spatial axes we keep. getSlices() gives x/y a full

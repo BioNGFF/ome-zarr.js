@@ -27,6 +27,7 @@ export {
   renderChunkWithLUT,
   renderChunkWithColormap,
   renderChunks,
+  projectChunk,
 } from "./render";
 
 // export all the luts as a single object for easy access
