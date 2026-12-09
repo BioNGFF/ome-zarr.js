@@ -166,22 +166,27 @@ export async function renderArray(
   channels: Channel[] | null | undefined,
   sliceIndices: { [k: string]: number | [number, number] | undefined },
   autoBoost: boolean,
-  options?: { signal?: AbortSignal, calcMinMaxForRange?: boolean }
+  options?: { signal?: AbortSignal, calcMinMaxForRange?: boolean, version?: string }
 ): Promise<{
   data: Uint8ClampedArray;
   width: number;
   height: number;
 }> {
-  const { signal, calcMinMaxForRange } = options ?? {};
+  const { signal, calcMinMaxForRange, version } = options ?? {};
   signal?.throwIfAborted();
 
   let shape = arr.shape;
 
   // NB: v0.2 no axes. v0.3 is just list of 'x', 'y', 'z', 'c', 't'.
-  // v0.4 onwards is list of Axis objects. resolveAxesNames right-aligns
-  // synthesized legacy axes (more names than the array's real rank) against
-  // the actual shape, instead of matching them by raw position.
-  let axesNames = resolveAxesNames(axes, shape.length);
+  // v0.4 onwards is list of Axis objects. resolveAxesNames maps each dim to a
+  // role (t/c/z/y/x) and right-aligns synthesized legacy axes against the shape.
+  let axesNames = resolveAxesNames(axes, shape.length, version);
+  // slices keyed by an axis' own name (e.g. {depth: 5}) keep working
+  sliceIndices = { ...sliceIndices };
+  axes?.slice(-shape.length).forEach((a, i) => {
+    const name = a.name || a.toString();
+    if (name in sliceIndices && name !== axesNames[i]) sliceIndices[axesNames[i]] = sliceIndices[name];
+  });
   let chDim = axesNames.indexOf("c");
   let channel_count = shape[chDim] || 1;
 

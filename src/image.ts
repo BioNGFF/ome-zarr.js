@@ -208,7 +208,7 @@ export class NgffImage {
     let zarrVersion = this.getZarrVersion();
     let layerType = this.imgAttrs["image-label"] ? 'segmentation' : 'auto' as LayerType;  // 'auto' | 'image' | 'segmentation'
     let shape = await this.getShape();
-    return neuroglancerBaseUrl + generateNeuroglancerStateForOmeZarr(dataUrl.toString(), zarrVersion, layerType, this.axes, shape);
+    return neuroglancerBaseUrl + generateNeuroglancerStateForOmeZarr(dataUrl.toString(), zarrVersion, layerType, this.axes, shape, this.omezarr_version);
   }
 
 
@@ -233,7 +233,7 @@ export class NgffImage {
     if (!this.omero) {
       let shapes = await this.calcShapes();
       let shape0 = shapes?.[0] || arr.shape;
-      let axesNames = resolveAxesNames(this.axes, shape0.length);
+      let axesNames = resolveAxesNames(this.axes, shape0.length, this.omezarr_version);
       let sizeC = shape0[axesNames.findIndex(a => a === 'c')] || 1;
       let sizeZ = shape0[axesNames.findIndex(a => a === 'z')] || 1;
       let sizeT = shape0[axesNames.findIndex(a => a === 't')] || 1;
@@ -441,7 +441,7 @@ export class NgffImage {
     }
 
     // If we have downsampled in Z and slices['z'] is a single index, adjust Z index accordingly
-    let zDim = this.getAxesNames().indexOf("z");
+    let zDim = resolveAxesNames(this.axes, shape.length, this.omezarr_version).indexOf("z");
     if (zDim != -1 && Number.isInteger(slices["z"])) {
       const originalShape = await this.getShape();
       if (originalShape && originalShape[zDim] != shape[zDim]) {
@@ -467,7 +467,7 @@ export class NgffImage {
       channels,
       slices,
       Boolean(options.autoBoost),
-      { signal: options.signal, calcMinMaxForRange: Boolean(calcMinMaxForRange) }
+      { signal: options.signal, calcMinMaxForRange: Boolean(calcMinMaxForRange), version: this.omezarr_version }
     );
 
     return { data, width, height };

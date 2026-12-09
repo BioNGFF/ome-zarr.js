@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as zarr from "zarrita";
-import { resolveAxesNames, getSlices } from "../src/utils.ts";
+import { resolveAxesNames, resolveYXDimIndices, getSlices } from "../src/utils.ts";
 import { renderArray } from "../src/render.ts";
 import { NgffImage } from "../src/image.ts";
 
@@ -137,5 +137,74 @@ describe("NgffImage.openArray: default omero sizeC/sizeZ/sizeT on a sub-5D legac
     expect(img.omero.channels.length).toBe(2);
     // sizeZ should resolve to 4 (real), not 5.
     expect(img.omero.rdefs.defaultZ).toBe(2); // floor(4 / 2)
+  });
+});
+
+describe("resolveAxesNames: roles beyond literal lowercase names", () => {
+  const TCZYX = ["t", "c", "z", "y", "x"];
+  const typed = [
+    { name: "time", type: "time" },
+    { name: "ch", type: "channel" },
+    { name: "depth", type: "space" },
+    { name: "y", type: "space" },
+    { name: "x", type: "space" },
+  ];
+
+  test("capital T C Z Y X (no type) resolve case-insensitively", () => {
+    const axes = ["T", "C", "Z", "Y", "X"].map((name) => ({ name }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(resolveAxesNames(axes, 5)).toEqual(TCZYX);
+      expect(resolveYXDimIndices(axes, 5)).toEqual({ yDim: 3, xDim: 4 });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("capital T C Z Y X with types, version 0.5", () => {
+    const axes = [
+      { name: "T", type: "time" },
+      { name: "C", type: "channel" },
+      { name: "Z", type: "space" },
+      { name: "Y", type: "space" },
+      { name: "X", type: "space" },
+    ];
+    expect(resolveAxesNames(axes, 5, "0.5")).toEqual(TCZYX);
+  });
+
+  test.each(["0.4", "0.5", "0.6"])("version %s: type fills t/c/z", (version) => {
+    expect(resolveAxesNames(typed, 5, version)).toEqual(TCZYX);
+  });
+
+
+  test("three custom-named space axes -> z, y, x", () => {
+    const axes = ["a", "b", "d"].map((name) => ({ name, type: "space" }));
+    expect(resolveAxesNames(axes, 3, "0.5")).toEqual(["z", "y", "x"]);
+  });
+
+  test("getSlices uses the typed roles", () => {
+    const shape = [3, 2, 4, 5, 6];
+    const roles = resolveAxesNames(typed, 5, "0.5");
+    const [chSlice] = getSlices([1], shape, roles, {});
+    expect(chSlice).toEqual([1, 1, 2, zarr.slice(0, 5), zarr.slice(0, 6)]);
+  });
+});
+
+describe("renderArray: slices keyed by an axis' own name still apply", () => {
+  test("{depth: 3} selects depth index 3 on a 0.5 image", async () => {
+    const shape = [4, 1, 2];
+    const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const { arr } = await makeArray("0", shape, "uint8", data);
+    const axes = [
+      { name: "depth", type: "space" },
+      { name: "y", type: "space" },
+      { name: "x", type: "space" },
+    ];
+    const { data: rgba } = await renderArray(
+      arr, axes, null, { z: 0, depth: 3 }, false, { calcMinMaxForRange: false, version: "0.5" }
+    );
+    // depth=3 -> pixels 7, 8 (not z=0 -> 1, 2)
+    expect(Array.from(rgba)).toEqual([7, 7, 7, 255, 8, 8, 8, 255]);
   });
 });
