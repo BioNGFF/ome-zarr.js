@@ -1,5 +1,6 @@
 
 import { Axis } from './types/ome';
+import { resolveAxesNames } from './utils';
 
 export type LayerType = 'auto' | 'image' | 'segmentation';
 
@@ -31,12 +32,13 @@ function generateNeuroglancerStateForOmeZarr(
   zarrVersion: 2 | 3,
   layerType: LayerType,
   axes: Axis[],
-  shape: number[]
+  shape: number[],
+  version?: string
 ): string {
 
   const axesMap: Record<string, any> = {};
-  axes.forEach((axis, i) => {
-    axesMap[axis.name] = { ...axis, index: i };
+  resolveAxesNames(axes, shape.length, version).forEach((role, i) => {
+    axesMap[role] = { index: i };
   });
 
   // Determine the layout based on the z-axis

@@ -382,16 +382,29 @@ export function getSlices(
   return chSlices;
 }
 
-// Right-align an axes name list against an array of the given rank, for legacy
-// (v0.1-v0.3) files where the constructor synthesizes more axis names than the
-// array actually has dimensions (see image.ts's tczyx default). If axes are
-// already the right length (or too short), returns the names unchanged.
-export function resolveAxesNames(axes: Axis[] | undefined, ndim: number): string[] {
-  const names = axes?.map((a) => a.name || a.toString()) ?? ["t", "c", "z", "y", "x"];
-  if (names.length > ndim) {
-    return names.slice(names.length - ndim);
+const TCZYX = ["t", "c", "z", "y", "x"];
+
+// Map each array dimension to a role ("t"|"c"|"z"|"y"|"x"), or keep its raw name.
+// Names are matched case-insensitively ("Z" -> "z"). Legacy (v0.1-v0.3) axes
+// synthesized longer than the array's rank are right-aligned (see image.ts's
+// tczyx default). For 0.4-0.6, an axis `type` also fills a missing t/c/z role.
+export function resolveAxesNames(axes: Axis[] | undefined, ndim: number, version?: string): string[] {
+  let all: Axis[] = axes ?? TCZYX.map((name) => ({ name }));
+  if (all.length > ndim) all = all.slice(all.length - ndim);
+  const { yDim, xDim } = resolveYXDimIndices(all, ndim);
+  const roles = all.map((a, i) => {
+    const name = a.name || a.toString();
+    return i === yDim ? "y" : i === xDim ? "x" : TCZYX.includes(name.toLowerCase()) ? name.toLowerCase() : name;
+  });
+  // ponytail: 0.4-0.6 cap axes at <=1 time, <=1 channel, <=3 space in fixed order, so `type`
+  // pins t/c/z. 0.9 lifts that, so other versions get name-only matching (pre-existing behavior).
+  if (["0.4", "0.5", "0.6"].includes(version ?? "")) {
+    for (const [type, role] of [["time", "t"], ["channel", "c"], ["space", "z"]]) {
+      const i = all.findIndex((a, j) => a.type === type && !TCZYX.includes(roles[j]));
+      if (i !== -1 && !roles.includes(role)) roles[i] = role;
+    }
   }
-  return names;
+  return roles;
 }
 
 // Resolve the indices of the y and x dimensions within an array of the given rank.
@@ -408,7 +421,7 @@ export function resolveYXDimIndices(
     return positional;
   }
 
-  const names = axes.map((a) => a.name || a.toString());
+  const names = axes.map((a) => (a.name || a.toString()).toLowerCase());
   if (names.length === ndim) {
     let yDim = names.indexOf("y");
     let xDim = names.indexOf("x");
